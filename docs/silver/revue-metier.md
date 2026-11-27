@@ -30,11 +30,19 @@ Le Silver du lot Bronze `98941e5d-36b2-4b32-8245-7489c8e2ee87` est chargé dans 
 | M1 — Grain de la télémétrie | Même machine et même horodatage = réémission dans ce fichier. Garder la première occurrence dans l’ordre du CSV. | Examiner au cas par cas les clés des autres sources si un conflit apparaît. |
 | M2 — Copies et conflits | Le journal trace les 1 346 réémissions écartées. Les quatre incidents similaires et les autres saisies rapprochées sont conservés. | Déterminer si plusieurs saisies décrivent la même anomalie et quelle preuve pourrait les relier. |
 | M3 — Horaires | Les deux CSV utilisent UTC. La date et l’heure des incidents indiquent la saisie. Les cinq mesures télémétriques couvrent l’heure précédente. À 06:00 UTC, elles décrivent 05:00–06:00. | L’instant de l’anomalie n’est pas connu à partir du fichier d’incidents. |
-| M4 — Unités et capacité | Température moyenne en °C, pression interne moyenne en bar, tension moyenne en V, rotation moyenne en tr/min et pièces en nombre entier sur l’heure précédente. Un dépassement de capacité nominale indique un surcroît d’activité. | Aucune limite physique n’a été validée. Les mesures atypiques sont conservées pour revue. |
+| M4 — Unités et capacité | Température moyenne en °C, pression interne moyenne en bar, tension moyenne en V, rotation moyenne en tr/min et pièces en nombre entier sur l’heure précédente. Un dépassement de capacité nominale indique un surcroît d’activité. | Confirmer les plages de fonctionnement et de mesure par modèle. Les mesures atypiques sont conservées pour revue. |
 | M5 — Manquants et formats | Garder les relevés incomplets, laisser les mesures à `NULL`, tracer les périodes et ne rien imputer. Signaler les heures sans relevé et indiquer un arrêt seulement s’il est documenté. | Cause des manquants et éventuels codes spéciaux à examiner sur les prochains lots. |
 | M6 — Références et clés | Une intervention sans incident associé est valide. Une machine inconnue ou une clé inutilisable se traite au cas par cas, sans retrait automatique. | Aucune machine inconnue ni clé inutilisable n’a été détectée sur ce lot. Examiner le cas s’il apparaît. |
 | M7 — Incidents et opérateurs | Les incidents sont saisis par les opérateurs. `severity` est leur appréciation, avec 5 comme niveau le plus grave. Pour les neuf indicateurs, 1 signifie « signalé » et 0 « non signalé ». `operator_name`, `operator_badge` et `comment` restent dans Bronze. | Libellés détaillés des niveaux et sens des autres codes métier si un usage les exige. |
 | M8 — Traçabilité et livraison | Le notebook, les artefacts et les tables sont rattachés au lot par leur identifiant et les empreintes. Le manifeste, les registres et un échantillon sont dans le dépôt local. | La publication GitHub du Silver reste à faire. |
+
+## Limites physiques et valeurs atypiques
+
+Le notebook contrôle le zéro absolu pour la température (−273,15 °C) et la non-négativité du nombre de pièces produites et de la durée des interventions. Aucun écart à ces trois bornes ni aucune valeur non finie n’a été observé. Les plages par modèle et les conventions de mesure de pression, de tension et de rotation restent à confirmer à partir des fiches machine ou capteur. [Zéro absolu — NIST](https://www.nist.gov/si-redefinition/kelvin-introduction)
+
+Sur 134 280 relevés, **4 428** dépassent les bornes à 1,5 IQR et **1 392** dépassent celles à 3 IQR. Les bornes sont calculées par machine et par mesure. À 3 IQR, on compte 795 écarts de pression, 409 de rotation, 271 de tension et 45 de température. Un relevé peut cumuler des écarts sur plusieurs mesures. La production horaire n’a aucun écart aux deux seuils sur ce lot. [Méthode des bornes interquartiles — NIST](https://itl.nist.gov/div898/handbook/prc/section1/prc16.htm)
+
+Pour `MACH-02`, la pression vaut 160 bar pendant quatre relevés horaires consécutifs le 18 décembre 2025, de 09:00 à 12:00 UTC. La borne statistique basse de cette machine est de 193,070 bar. Comparer cette séquence au journal machine et à la plage du capteur pour comprendre son origine. Les valeurs et les lignes sont conservées.
 
 ## Si une valeur ne peut pas être convertie
 

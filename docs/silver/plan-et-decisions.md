@@ -8,7 +8,7 @@ Ce dossier distingue les règles appliquées au lot Silver, les contrôles explo
 
 La section « Étape 3 — Diagnostic Silver en lecture seule » du [notebook d’ingestion](../../ingestion.ipynb) contient le manifeste du lot, le bilan des motifs et des exemples rattachés au lot et au hash de la ligne Bronze. Le notebook réutilise la base locale démarrée. Le rechargement Bronze est désactivé par défaut.
 
-Le diagnostic vérifie les formats sondés, les clés candidates, les références et les absences. Il signale les dépassements de capacité déclarée pour revue et laisse les limites physiques non validées au statut « Non évalué ». Les données et les motifs constatés restent distincts des décisions métier.
+Le diagnostic Bronze vérifie les formats sondés, les clés candidates, les références et les absences. Il signale les dépassements de capacité déclarée pour revue. Le contrôle complémentaire dans le Silver applique les bornes universelles et les contraintes de domaine documentées ci-dessous. Les plages machine restent à valider.
 
 ## Portrait de départ
 
@@ -69,7 +69,7 @@ Une erreur de préparation empêche l’écriture. En cas d’échec dans la tra
 | CLE_ABSENTE_OU_INVALIDE | Un champ indispensable manque ou son format empêche d’identifier l’événement, par exemple une date non interprétable. Un identifiant textuel avec des zéros initiaux ne relève pas de ce cas. | Valider les champs indispensables, leurs formats et les cas où l’on peut retrouver la clé. Définir quand la mise en quarantaine est justifiée. |
 | REFERENCE_INCONNUE | Une référence renseignée ne correspond à aucun enregistrement du référentiel. Les 25 références d’incident renseignées en maintenance correspondent sur le lot observé. | Confirmer que le référentiel couvre le lot et définir les cas où une référence manquante rend la ligne inutilisable. Une référence facultative laissée vide relève d’un manquant. |
 | CONVERSION_IMPOSSIBLE | Une valeur non vide échoue à la conversion proposée, par exemple une mesure textuelle hors du format convenu. | Valider le format, les codes spéciaux et le caractère obligatoire du champ. Toute correction, substitution par NULL ou exclusion exige une décision explicite. |
-| VALEUR_IMPOSSIBLE | Une mesure enfreint une limite physique ou métier explicitement validée, dans l’unité et le contexte convenus. | Faire valider la limite, les régimes concernés et l’action. Une valeur rare ou un dépassement de capacité présumée déclenche une revue. |
+| VALEUR_IMPOSSIBLE | Le contrôle Silver en lecture seule relève les températures inférieures à −273,15 °C, les productions ou durées négatives et les valeurs non finies. Aucun cas sur ce lot. | Faire valider les plages propres aux modèles, les conventions capteur, les régimes concernés et l’action. Les écarts statistiques à 1,5 et 3 IQR servent à la revue. |
 
 Le diagnostic Bronze a conservé toutes les lignes. Le traitement Silver a appliqué la règle validée aux réémissions de télémétrie uniquement.
 
