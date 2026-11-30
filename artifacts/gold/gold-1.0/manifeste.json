@@ -1,0 +1,57 @@
+{
+  "version_gold": "gold-1.0",
+  "table": "gold.ml_classification_features",
+  "snapshot": "snapshot.csv.gz",
+  "sha256": "00edfdd334369164ec5324dac3075d70bd539551eb84c688058029b2f4672434",
+  "manifeste_partitions": "manifeste_partitions.csv.gz",
+  "partitions": {
+    "train": {
+      "lignes": 93225,
+      "positives": 288,
+      "negatives": 92502,
+      "inconnues": 75,
+      "purgees": 360,
+      "supervisees": 92790
+    },
+    "validation": {
+      "lignes": 21240,
+      "positives": 96,
+      "negatives": 20784,
+      "inconnues": 0,
+      "purgees": 360,
+      "supervisees": 20880
+    },
+    "test": {
+      "lignes": 19815,
+      "positives": 24,
+      "negatives": 19071,
+      "inconnues": 720,
+      "purgees": 0,
+      "supervisees": 19095
+    }
+  },
+  "sources_silver": [
+    {
+      "source_table": "releves_incidents",
+      "source_file": "releves_incidents.csv",
+      "source_sha256": "be7204b3320a39fa2c58f4be10bc5013fd74ab63aa4a5a5399fb0d151846110a",
+      "bronze_run_id": "98941e5d-36b2-4b32-8245-7489c8e2ee87",
+      "version_contrat": "silver-1.1"
+    },
+    {
+      "source_table": "telemetry",
+      "source_file": "telemetry.csv",
+      "source_sha256": "68ec8dd09b691e6810d26626d17191414482552112e31cac04f110f3bb58fb6c",
+      "bronze_run_id": "98941e5d-36b2-4b32-8245-7489c8e2ee87",
+      "version_contrat": "silver-1.1"
+    }
+  ],
+  "horizon_heures": 24,
+  "debut_validation_utc": "2026-02-15T00:00:00+00:00",
+  "debut_test_utc": "2026-04-15T00:00:00+00:00",
+  "arrets_declares_distincts_par_jeu": {
+    "train": 12,
+    "validation": 6,
+    "test": 1
+  }
+}

@@ -434,6 +434,33 @@ def valeur_copy(valeur) -> str | None:
     return str(valeur)
 
 
+DDL_ACCES_TEMPOREL = """
+CREATE UNIQUE INDEX IF NOT EXISTS telemetry_machine_releve_unique
+ON silver.telemetry (machine_id, "timestamp")
+WHERE machine_id <> '' AND "timestamp" IS NOT NULL;
+
+CREATE OR REPLACE VIEW silver.telemetry_temporelle AS
+SELECT t.machine_id, t."timestamp" AS releve_utc,
+       t.debut_heure_utc, t."timestamp" AS fin_heure_utc,
+       NULL::timestamptz AS recu_utc,
+       t.temperature_c, t.pressure_bar, t.voltage_mean_v, t.rotation_mean_rpm, t.pieces_produced,
+       t.mesures_manquantes, t.numero_ligne_csv, t.bronze_hash, t.bronze_run_id,
+       lot.loaded_at AS lot_charge_utc
+FROM silver.telemetry AS t
+LEFT JOIN bronze.ingestion_runs AS lot
+    ON lot.run_id = t.bronze_run_id AND lot.target_table = 'telemetry'
+WHERE t.machine_id <> '' AND t."timestamp" IS NOT NULL;
+"""
+
+
+def preparer_acces_temporel_silver(compose: Path) -> None:
+    """Installe l’accès temporel sur le Silver existant sans recharger les lignes."""
+    with TemporaryFile() as flux:
+        flux.write(f"BEGIN;\n{DDL_ACCES_TEMPOREL}\nCOMMIT;\n".encode())
+        flux.seek(0)
+        charger_psql(compose, flux)
+
+
 def publier_silver(compose: Path, donnees: dict[str, list[dict]]) -> None:
     """La transaction d’écriture ne cible que les tables fixes du schéma Silver."""
     if donnees.keys() != SCHEMAS.keys():
@@ -475,6 +502,7 @@ LEFT JOIN (
     GROUP BY bronze_run_id, numero_ligne_csv
 ) AS i USING (bronze_run_id, numero_ligne_csv);
 """.encode())
+        flux.write(DDL_ACCES_TEMPOREL.encode())
         flux.write(b"COMMIT;\n")
         flux.seek(0)
         charger_psql(compose, flux)
