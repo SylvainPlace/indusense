@@ -1,12 +1,12 @@
 # Revue métier Bronze vers Silver
 
-État au 27 novembre 2026 · Contrat appliqué : `silver-1.0`
+État au 30 novembre 2026 · Contrat appliqué : `silver-1.1`
 
 Le Silver du lot Bronze `98941e5d-36b2-4b32-8245-7489c8e2ee87` est chargé dans PostgreSQL. Les décisions validées ci-dessous ont été appliquées au lot. Les signalements qui restent à discuter n’ont déclenché aucune exclusion. Les tables et fichiers Bronze sont restés intacts.
 
 - [Notebook exécuté](../../ingestion.ipynb) · diagnostic Bronze, chargement Silver et contrôle des ressemblances.
 - [Registre et dictionnaire des 47 colonnes](plan-et-decisions.md) · règles et points en attente.
-- [Rapport qualité](../../artifacts/silver/silver-1.0/rapport.md) · [manifeste](../../artifacts/silver/silver-1.0/manifeste.csv) · [journal des réémissions](../../artifacts/silver/silver-1.0/reemissions.csv) · [périodes manquantes](../../artifacts/silver/silver-1.0/periodes_manquantes.csv).
+- [Rapport qualité](../../artifacts/silver/silver-1.1/rapport.md) · [manifeste](../../artifacts/silver/silver-1.1/manifeste.csv) · [journal des réémissions](../../artifacts/silver/silver-1.1/reemissions.csv) · [périodes manquantes](../../artifacts/silver/silver-1.1/periodes_manquantes.csv) · [journal des imputations](../../artifacts/silver/silver-1.1/imputations.csv).
 
 ## Bilan du lot
 
@@ -50,7 +50,7 @@ Une mesure vide reconnue comme manquante reste à `NULL`, avec sa période. Une 
 
 Si une **valeur non vide à convertir** ne respecte pas le contrat, par exemple une date invalide ou un nombre illisible, le traitement signale le champ et la valeur et **bloque la publication du lot Silver**. Il ne remplace pas la valeur par `NULL` et ne retire pas la ligne. Le lot Bronze reste disponible. Si un chargement échoue pendant l’écriture, la transaction Silver est annulée et le Silver déjà publié reste en place. Pour reprendre, faire valider la règle de traitement avec le métier, puis rejouer le lot.
 
-## Essai d’imputation pour l’analyse
+## Imputation dans la vue Silver
 
 Le notebook teste l’interpolation sur des blocs masqués de 4 à 15 heures, à partir des mêmes fenêtres observées. Il retient les durées successives pour lesquelles l’interpolation améliore le report de la dernière valeur et l’erreur absolue moyenne reste dans une marge exploratoire de 20 % par rapport à celle obtenue à 6 heures. Une séquence réelle doit être encadrée par deux mesures de la même machine, avec des heures UTC consécutives et une production positive sur tout l’intervalle.
 
@@ -60,7 +60,9 @@ Le notebook teste l’interpolation sur des blocs masqués de 4 à 15 heures, à
 | Pression | 10 h | 1,307 bar | 755 | 227 |
 | Rotation | 11 h | 28,426 tr/min | 732 | 216 |
 
-La vue dérivée estime 1 780 des 2 812 mesures manquantes sur 1 775 relevés. Elle trace les valeurs d’origine, les deux mesures qui encadrent le trou et les estimations. Le contrat Silver conserve les valeurs d’origine, y compris les `NULL`.
+La vue PostgreSQL `silver.telemetry_analyse` estime 1 780 des 2 812 mesures manquantes sur 1 775 relevés. La table `silver.imputations` trace les deux mesures qui encadrent le trou et les estimations. Les valeurs d’origine restent consultables dans la vue et dans `silver.telemetry`, y compris les `NULL`. Les 12 rotations imputées atypiques restent visibles avec leur signalement.
+
+Le notebook compare la production durant les trois trous concernés aux mêmes heures UTC des quatre semaines précédentes. Les écarts sont de −40,43 % sur `MACH-02`, −4,15 % sur `MACH-13` et −24,01 % sur `MACH-15`. Les 24 relevés contiennent la température, la pression, la tension et le nombre de pièces. Le rapprochement ne permet pas d’attribuer la baisse à un incident précis.
 
 ## Exemples à montrer au métier
 

@@ -3,10 +3,11 @@ import hmac
 import tempfile
 import unittest
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from pathlib import Path
 
 from bronze import TYPES_TELEMETRIE, encoder_champs, sha256_source
-from silver import choisir_telemetrie, convertir, decrire_absences
+from silver import calculer_imputations, choisir_telemetrie, convertir, decrire_absences
 
 
 class TestSilver(unittest.TestCase):
@@ -53,3 +54,25 @@ class TestSilver(unittest.TestCase):
         self.assertEqual(periodes[0]["nombre_releves"], 2)
         self.assertEqual(absentes[0]["timestamp_attendu_utc"], h + timedelta(hours=2))
         self.assertEqual(absentes[0]["etat_machine"], "INCONNU")
+
+    def test_impute_par_mesure_et_garde_la_provenance_meme_au_rejeu(self):
+        debut = datetime(2025, 6, 1, tzinfo=UTC)
+        lignes = [
+            dict(machine_id="M1", bronze_run_id="lot", bronze_hash=f"hash-{i}",
+                 numero_ligne_csv=i + 1, timestamp=debut + timedelta(hours=i), pieces_produced=10,
+                 temperature_c=Decimal("40") if i in (0, 9) else None,
+                 pressure_bar=Decimal("200") if i in (0, 9) else None,
+                 rotation_mean_rpm=Decimal("1300") if i in (0, 9) else None)
+            for i in range(10)
+        ]
+        seuils = {("M1", "rotation_mean_rpm"): (Decimal("1400"), Decimal("1800"))}
+        traces = calculer_imputations(lignes, seuils)
+        self.assertEqual(traces, calculer_imputations(list(reversed(lignes)), seuils))
+        self.assertEqual(len(traces), 16)
+        self.assertEqual({ligne["mesure"] for ligne in traces}, {"pressure_bar", "rotation_mean_rpm"})
+        self.assertEqual(sum(ligne["atypique_a_revoir"] for ligne in traces), 8)
+        self.assertEqual((traces[0]["ligne_avant"], traces[0]["ligne_apres"]), (1, 10))
+        self.assertEqual(traces[0]["bronze_hash"], "hash-1")
+        self.assertIsNone(lignes[1]["rotation_mean_rpm"])
+        lignes[4]["pieces_produced"] = 0
+        self.assertEqual(calculer_imputations(lignes, seuils), [])

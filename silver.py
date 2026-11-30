@@ -8,7 +8,7 @@ import subprocess
 from collections import defaultdict, deque
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
-from decimal import Decimal, InvalidOperation
+from decimal import ROUND_HALF_EVEN, Decimal, InvalidOperation
 from pathlib import Path
 from statistics import quantiles
 from tempfile import TemporaryFile
@@ -24,9 +24,12 @@ from bronze import (
     sha256_source,
 )
 
-VERSION_CONTRAT = "silver-1.0"
+VERSION_CONTRAT = "silver-1.1"
 HEURE = timedelta(hours=1)
 MESURES = ("temperature_c", "pressure_bar", "voltage_mean_v", "rotation_mean_rpm")
+DUREES_MAX_IMPUTATION = {"temperature_c": 7, "pressure_bar": 10, "rotation_mean_rpm": 11}
+METHODE_IMPUTATION = "interpolation_lineaire"
+PRECISION_IMPUTATION = Decimal("0.000001")
 SOURCES = {
     "telemetry": {
         "machine_id": "TEXT", "timestamp": "TIMESTAMPTZ",
@@ -73,6 +76,16 @@ SCHEMAS.update({
     "heures_sans_releve": {
         "bronze_run_id": "UUID NOT NULL", "machine_id": "TEXT",
         "timestamp_attendu_utc": "TIMESTAMPTZ", "etat_machine": "TEXT NOT NULL",
+    },
+    "imputations": {
+        **TECHNIQUE, "machine_id": "TEXT NOT NULL", "timestamp": "TIMESTAMPTZ NOT NULL",
+        "numero_ligne_csv": "BIGINT NOT NULL", "mesure": "TEXT NOT NULL",
+        "version_contrat": "TEXT NOT NULL", "methode": "TEXT NOT NULL",
+        "duree_trou_h": "INTEGER NOT NULL", "estimation": "NUMERIC NOT NULL",
+        "ligne_avant": "BIGINT NOT NULL", "ligne_apres": "BIGINT NOT NULL",
+        "borne_avant": "NUMERIC NOT NULL", "borne_apres": "NUMERIC NOT NULL",
+        "borne_basse_3_iqr": "NUMERIC", "borne_haute_3_iqr": "NUMERIC",
+        "atypique_a_revoir": "BOOLEAN NOT NULL",
     },
     "manifeste": {
         "source_table": "TEXT NOT NULL", "bronze_run_id": "UUID NOT NULL", "source_file": "TEXT NOT NULL",
@@ -278,10 +291,12 @@ def construire_silver(
         if instant and (instant.minute or instant.second or instant.microsecond):
             ligne["signaux"].append("HORS_GRILLE_HORAIRE")
         donnees.append(ligne)
-    signaler_atypiques(donnees)
+    bornes_atypiques = calculer_bornes_atypiques(donnees)
+    signaler_atypiques(donnees, bornes_atypiques)
     resultat["telemetry"] = donnees
     resultat["reemissions"] = reemissions
     resultat["periodes_manquantes"], resultat["heures_sans_releve"] = decrire_absences(donnees)
+    resultat["imputations"] = calculer_imputations(donnees, bornes_atypiques)
     resultat["manifeste"] = [
         dict(source_table=nom, **meta, version_contrat=VERSION_CONTRAT,
              silver_lignes=len(resultat[nom]), reemissions_ecartees=len(reemissions) if nom == "telemetry" else 0)
@@ -293,8 +308,8 @@ def construire_silver(
     return resultat
 
 
-def signaler_atypiques(telemetry: list[dict]) -> None:
-    """Repérage exploratoire par machine, sans seuil physique ni exclusion."""
+def calculer_bornes_atypiques(telemetry: list[dict]) -> dict[tuple[str, str], tuple[Decimal, Decimal]]:
+    """Calcule les bornes à 3 IQR uniquement sur les mesures observées."""
     series = defaultdict(list)
     for ligne in telemetry:
         for mesure in MESURES:
@@ -307,11 +322,64 @@ def signaler_atypiques(telemetry: list[dict]) -> None:
             ecart = 3 * (q3 - q1)
             if ecart:
                 seuils[cle] = (q1 - ecart, q3 + ecart)
+    return seuils
+
+
+def signaler_atypiques(
+    telemetry: list[dict], seuils: dict[tuple[str, str], tuple[Decimal, Decimal]],
+) -> None:
     for ligne in telemetry:
         for mesure in MESURES:
             bornes = seuils.get((ligne["machine_id"], mesure))
             if bornes and ligne[mesure] is not None and not bornes[0] <= ligne[mesure] <= bornes[1]:
                 ligne["mesures_atypiques_a_revoir"].append(mesure)
+
+
+def calculer_imputations(
+    telemetry: list[dict], seuils: dict[tuple[str, str], tuple[Decimal, Decimal]],
+) -> list[dict]:
+    """Interpole les trous bornés et conserve les observations dans la télémétrie."""
+    par_machine = defaultdict(list)
+    for ligne in telemetry:
+        if ligne["machine_id"] and ligne["timestamp"] is not None:
+            par_machine[ligne["bronze_run_id"], ligne["machine_id"]].append(ligne)
+
+    imputations = []
+    for (lot, machine), lignes in sorted(par_machine.items()):
+        lignes.sort(key=lambda ligne: (ligne["timestamp"], ligne["numero_ligne_csv"]))
+        for mesure, duree_max in DUREES_MAX_IMPUTATION.items():
+            avant = precedente = None
+            trou = []
+            basse, haute = seuils.get((machine, mesure), (None, None))
+            for ligne in lignes:
+                if (precedente is not None and ligne["timestamp"] - precedente != HEURE
+                        or ligne["pieces_produced"] is None or ligne["pieces_produced"] <= 0):
+                    avant = None
+                    trou.clear()
+                precedente = ligne["timestamp"]
+                if ligne["pieces_produced"] is None or ligne["pieces_produced"] <= 0:
+                    continue
+                if ligne[mesure] is None:
+                    if avant is not None:
+                        trou.append(ligne)
+                    continue
+                if avant is not None and 0 < len(trou) <= duree_max:
+                    for position, cible in enumerate(trou, 1):
+                        estimation = avant[mesure] + (ligne[mesure] - avant[mesure]) * position / (len(trou) + 1)
+                        estimation = estimation.quantize(PRECISION_IMPUTATION, rounding=ROUND_HALF_EVEN)
+                        imputations.append(dict(
+                            bronze_run_id=lot, bronze_hash=cible["bronze_hash"], machine_id=machine,
+                            timestamp=cible["timestamp"], numero_ligne_csv=cible["numero_ligne_csv"], mesure=mesure,
+                            version_contrat=VERSION_CONTRAT, methode=METHODE_IMPUTATION,
+                            duree_trou_h=len(trou), estimation=estimation,
+                            ligne_avant=avant["numero_ligne_csv"], ligne_apres=ligne["numero_ligne_csv"],
+                            borne_avant=avant[mesure], borne_apres=ligne[mesure],
+                            borne_basse_3_iqr=basse, borne_haute_3_iqr=haute,
+                            atypique_a_revoir=basse is not None and not basse <= estimation <= haute,
+                        ))
+                avant = ligne
+                trou.clear()
+    return sorted(imputations, key=lambda ligne: (ligne["numero_ligne_csv"], ligne["mesure"]))
 
 
 def decrire_absences(telemetry: list[dict]) -> tuple[list[dict], list[dict]]:
@@ -374,6 +442,8 @@ def publier_silver(compose: Path, donnees: dict[str, list[dict]]) -> None:
         flux.write(b"BEGIN;\nCREATE SCHEMA IF NOT EXISTS silver;\n")
         for nom, schema in SCHEMAS.items():
             ddl = ", ".join(f'"{champ}" {type_sql}' for champ, type_sql in schema.items())
+            if nom == "imputations":
+                ddl += ", PRIMARY KEY (bronze_run_id, numero_ligne_csv, mesure)"
             champs = ", ".join(f'"{champ}"' for champ in schema)
             entete = (
                 f"CREATE TABLE IF NOT EXISTS silver.{nom} ({ddl});\n"
@@ -385,6 +455,26 @@ def publier_silver(compose: Path, donnees: dict[str, list[dict]]) -> None:
                 valeurs = (encoder_copy(valeur_copy(ligne[champ])) for champ in schema)
                 flux.write(("\t".join(valeurs) + "\n").encode())
             flux.write(b"\\.\n")
+        estimations = ",\n".join(
+            f"max(estimation) FILTER (WHERE mesure = '{mesure}') AS {mesure}" for mesure in DUREES_MAX_IMPUTATION
+        )
+        valeurs_analyse = ",\n".join(
+            f"coalesce(t.{mesure}, i.{mesure}) AS {mesure}_analyse" for mesure in DUREES_MAX_IMPUTATION
+        )
+        flux.write(f"""
+CREATE OR REPLACE VIEW silver.telemetry_analyse AS
+SELECT t.*, {valeurs_analyse},
+       coalesce(i.mesures_imputees, '[]'::jsonb) AS mesures_imputees,
+       coalesce(i.imputations_atypiques, '[]'::jsonb) AS imputations_atypiques_a_revoir
+FROM silver.telemetry AS t
+LEFT JOIN (
+    SELECT bronze_run_id, numero_ligne_csv, {estimations},
+           jsonb_agg(mesure ORDER BY mesure) AS mesures_imputees,
+           jsonb_agg(mesure ORDER BY mesure) FILTER (WHERE atypique_a_revoir) AS imputations_atypiques
+    FROM silver.imputations
+    GROUP BY bronze_run_id, numero_ligne_csv
+) AS i USING (bronze_run_id, numero_ligne_csv);
+""".encode())
         flux.write(b"COMMIT;\n")
         flux.seek(0)
         charger_psql(compose, flux)
@@ -392,7 +482,7 @@ def publier_silver(compose: Path, donnees: dict[str, list[dict]]) -> None:
 
 def ecrire_artefacts(dossier: Path, donnees: dict[str, list[dict]]) -> None:
     dossier.mkdir(parents=True, exist_ok=True)
-    for nom in ("manifeste", "reemissions", "periodes_manquantes", "heures_sans_releve"):
+    for nom in ("manifeste", "reemissions", "periodes_manquantes", "heures_sans_releve", "imputations"):
         with (dossier / f"{nom}.csv").open("w", encoding="utf-8", newline="") as fichier:
             champs = list(SCHEMAS[nom])
             ecrire = csv.writer(fichier, lineterminator="\n")
@@ -410,6 +500,8 @@ def ecrire_artefacts(dossier: Path, donnees: dict[str, list[dict]]) -> None:
         json.dumps(echantillon, ensure_ascii=False, indent=2, default=valeur_copy) + "\n", encoding="utf-8"
     )
     telemetry = donnees["telemetry"]
+    imputations = donnees["imputations"]
+    manquantes = sum(len(ligne["mesures_manquantes"]) for ligne in telemetry)
     lignes = [
         "# Rapport qualité Silver", "", f"Contrat : {VERSION_CONTRAT}", "",
         "| Table | Bronze | Silver | Réémissions écartées |", "| --- | ---: | ---: | ---: |",
@@ -419,7 +511,10 @@ def ecrire_artefacts(dossier: Path, donnees: dict[str, list[dict]]) -> None:
                       f"{ligne['silver_lignes']} | {ligne['reemissions_ecartees']} |")
     lignes.extend([
         "", f"- Relevés avec une mesure manquante : {sum(bool(l['mesures_manquantes']) for l in telemetry)}.",
-        f"- Mesures manquantes : {sum(len(l['mesures_manquantes']) for l in telemetry)}. Aucune imputation.",
+        f"- Mesures manquantes dans les colonnes d’origine : {manquantes}.",
+        f"- Estimations dans la vue d’analyse : {len(imputations)}. "
+        f"Mesures encore manquantes dans la vue : {manquantes - len(imputations)}.",
+        f"- Estimations atypiques à 3 IQR : {sum(ligne['atypique_a_revoir'] for ligne in imputations)}.",
         f"- Périodes par mesure manquante : {len(donnees['periodes_manquantes'])}.",
         f"- Heures de relevé absentes dans les plages observées : {len(donnees['heures_sans_releve'])}.",
         f"- Relevés avec surcroît d’activité : {sum(l['surcroit_activite'] is True for l in telemetry)}. Ils restent en Silver.",

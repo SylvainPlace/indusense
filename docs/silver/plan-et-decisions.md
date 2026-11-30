@@ -1,6 +1,6 @@
 # Indusense — plan et décisions Bronze vers Silver
 
-Version du dossier : 1.1 · 27 novembre 2026 · Contrat appliqué : silver-1.0
+Version du dossier : 1.2 · 30 novembre 2026 · Contrat appliqué : silver-1.1
 
 Ce dossier distingue les règles appliquées au lot Silver, les contrôles exploratoires et les décisions encore attendues. Les constats portent sur le lot du 27 novembre. Le Bronze a été diagnostiqué en lecture seule. Le Silver est déjà chargé dans PostgreSQL.
 
@@ -36,11 +36,12 @@ Le diagnostic Bronze vérifie les formats sondés, les clés candidates, les ré
 | SIL-04 | UTC et instant de saisie confirmés | Les deux CSV utilisent UTC. Combiner la date et l’heure des incidents dans un horodatage de saisie UTC. Séparer la saisie, le relevé et l’ingestion. Pour la maintenance, exploiter les décalages déjà explicites. | Vérifier qu’un horaire UTC garde la même heure et que l’horodatage d’incident est nommé comme un instant de saisie. |
 | SIL-05 | Appliquée à telemetry.csv | Dans ce fichier, un même couple `(machine_id, timestamp)` représente une réémission. Garder la première occurrence dans l’ordre du CSV, même si les valeurs ultérieures diffèrent. | SHA‑256 et ordre du CSV vérifiés : 134 280 relevés conservés et 1 346 réémissions journalisées. |
 | SIL-06 | Règle télémétrie validée, autres sources à revoir au cas par cas | La télémétrie applique SIL-05. Une copie ou un conflit dans une autre source fait l’objet d’une revue avant toute exclusion. | Tracer la ligne conservée et les réémissions. Vérifier que les autres sources ne subissent aucune déduplication automatique. |
-| SIL-07 | Maintien des relevés et absence d’imputation validés | Une clé inutilisable ou une référence machine inconnue est signalée et n’entraîne pas d’exclusion automatique. Une maintenance sans incident associé est valide, avec `related_incident_id` à `NULL` et sans signalement. Conserver les relevés avec mesures manquantes à `NULL`, sans imputation, et tracer les périodes. | 2 793 relevés incomplets conservés, 364 périodes tracées et 90 maintenances sans incident conservées sans signalement. |
-| SIL-08 | Fenêtre horaire et interprétation confirmées | Le nombre de pièces produites par heure est comparable à la capacité horaire déclarée. Un dépassement indique un surcroît d’activité et la ligne est conservée. Les mesures manquantes restent à `NULL`, sans imputation. | 36 784 surcroîts d’activité après sélection de la première occurrence. Aucun retrait. Les rapprochements utilisent l’heure qui précède le relevé UTC. |
+| SIL-07 | Maintien des relevés et des valeurs d’origine | Une clé inutilisable ou une référence machine inconnue est signalée et n’entraîne pas d’exclusion automatique. Une maintenance sans incident associé est valide, avec `related_incident_id` à `NULL` et sans signalement. Conserver les mesures manquantes à `NULL` dans `silver.telemetry` et tracer leurs périodes. | 2 793 relevés incomplets conservés, 364 périodes tracées et 90 maintenances sans incident conservées sans signalement. |
+| SIL-08 | Fenêtre horaire et interprétation confirmées | Le nombre de pièces produites par heure est comparable à la capacité horaire déclarée. Un dépassement indique un surcroît d’activité et la ligne est conservée. | 36 784 surcroîts d’activité après sélection de la première occurrence. Aucun retrait. Les rapprochements utilisent l’heure qui précède le relevé UTC. |
 | SIL-09 | Validée pour les incidents | `operator_name`, `operator_badge` et `comment` restent uniquement dans Bronze. Le lien de provenance permet de retrouver le commentaire si nécessaire. | Vérifier leur absence des colonnes Silver et des échantillons Silver publiés. |
 | SIL-10 | Silver et artefacts produits, publication GitHub à faire | Le lot Silver complet est chargé dans PostgreSQL. Le notebook exécuté, le manifeste, les registres, le rapport et l’échantillon sont versionnés sur la branche de travail. | Liens et volumes vérifiés contre PostgreSQL. |
 | SIL-11 | Conservation validée, lien entre incidents à examiner | Garder les quatre incidents qui se ressemblent sans modification. Les autres paires rapprochées restent elles aussi visibles. Un horaire de saisie commun ou proche ne suffit pas à établir une identité d’événement. | Exemples et comptages enregistrés dans le notebook. Comparer l’identité réelle des incidents avec le métier. |
+| SIL-12 | Imputation publiée dans la vue Silver 1.1 | Interpoler les trous encadrés par deux observations, avec une production positive sur des heures UTC consécutives de la même machine. Limites par mesure : température 7 h, pression 10 h, rotation 11 h. La table `silver.imputations` conserve l’estimation arrondie à six décimales, la provenance CSV et les bornes statistiques. La vue `silver.telemetry_analyse` expose les valeurs d’origine et d’analyse. | 1 780 estimations, dont 12 rotations sous leur borne à 3 IQR, visibles et signalées. Les 1 032 mesures sans estimation restent à `NULL`. |
 
 ## Précisions métier sur les mesures et les horodatages
 
@@ -195,7 +196,7 @@ Les domaines déclarés dans le script et les valeurs observées sont des élém
 
 Après sélection de la première occurrence, le lot de télémétrie contient 134 280 relevés. Le métier valide de conserver les 2 793 relevés incomplets : 982 pressions, 948 vitesses de rotation et 882 températures restent à `NULL`. Le registre des périodes précise la machine, la mesure, les bornes UTC et le nombre de relevés concernés. La cause reste inconnue.
 
-Le [notebook](../../ingestion.ipynb) exécute le traitement du contrat `silver-1.0`. Les tables complètes sont en PostgreSQL et les [artefacts du lot](../../artifacts/silver/silver-1.0/) rassemblent le manifeste, les réémissions, les périodes, un échantillon et le rapport qualité. Les données Bronze restent consultables avec leur lot et leur hash.
+Le [notebook](../../ingestion.ipynb) exécute le traitement du contrat `silver-1.1`. Les tables complètes sont en PostgreSQL et les [artefacts du lot](../../artifacts/silver/silver-1.1/) rassemblent le manifeste, les réémissions, les périodes, le journal des imputations, un échantillon et le rapport qualité. Les [artefacts du contrat 1.0](../../artifacts/silver/silver-1.0/) restent disponibles. Les données Bronze restent consultables avec leur lot et leur hash.
 
 ## Incidents semblables à présenter au métier
 
