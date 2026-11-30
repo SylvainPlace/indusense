@@ -52,9 +52,15 @@ Si une **valeur non vide à convertir** ne respecte pas le contrat, par exemple 
 
 ## Essai d’imputation pour l’analyse
 
-Le notebook interpole les séquences d’au plus six heures encadrées par des mesures observées sur la même machine. Il vérifie la continuité horaire UTC et la production positive sur tout l’intervalle. Le seuil de six heures couvre les trois plus courtes durées présentes dans ce lot. La vue dérivée trace les valeurs d’origine et les estimations. Le contrat Silver conserve les valeurs à `NULL`.
+Le notebook teste l’interpolation sur des blocs masqués de 4 à 15 heures, à partir des mêmes fenêtres observées. Il retient les durées successives pour lesquelles l’interpolation améliore le report de la dernière valeur et l’erreur absolue moyenne reste dans une marge exploratoire de 20 % par rapport à celle obtenue à 6 heures. Une séquence réelle doit être encadrée par deux mesures de la même machine, avec des heures UTC consécutives et une production positive sur tout l’intervalle.
 
-L’essai estime 665 des 2 812 mesures manquantes, dont 202 températures, 212 pressions et 251 rotations. Les 2 147 autres restent à `NULL`. Sur des blocs connus de 4, 5 et 6 heures masqués, l’interpolation réduit l’erreur absolue moyenne par rapport au report de la dernière observation pour les trois mesures et les trois durées.
+| Mesure | Durée maximale | Erreur absolue moyenne à cette durée | Imputées dans la vue | Restent à `NULL` |
+| --- | ---: | ---: | ---: | ---: |
+| Température | 7 h | 1,780 °C | 293 | 589 |
+| Pression | 10 h | 1,307 bar | 755 | 227 |
+| Rotation | 11 h | 28,426 tr/min | 732 | 216 |
+
+La vue dérivée estime 1 780 des 2 812 mesures manquantes sur 1 775 relevés. Elle trace les valeurs d’origine, les deux mesures qui encadrent le trou et les estimations. Le contrat Silver conserve les valeurs d’origine, y compris les `NULL`.
 
 ## Exemples à montrer au métier
 
