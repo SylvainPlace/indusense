@@ -50,6 +50,12 @@ Une mesure vide reconnue comme manquante reste à `NULL`, avec sa période. Une 
 
 Si une **valeur non vide à convertir** ne respecte pas le contrat, par exemple une date invalide ou un nombre illisible, le traitement signale le champ et la valeur et **bloque la publication du lot Silver**. Il ne remplace pas la valeur par `NULL` et ne retire pas la ligne. Le lot Bronze reste disponible. Si un chargement échoue pendant l’écriture, la transaction Silver est annulée et le Silver déjà publié reste en place. Pour reprendre, faire valider la règle de traitement avec le métier, puis rejouer le lot.
 
+## Essai d’imputation pour l’analyse
+
+Le notebook interpole les séquences d’au plus six heures encadrées par des mesures observées sur la même machine. Il vérifie la continuité horaire UTC et la production positive sur tout l’intervalle. Le seuil de six heures couvre les trois plus courtes durées présentes dans ce lot. La vue dérivée trace les valeurs d’origine et les estimations. Le contrat Silver conserve les valeurs à `NULL`.
+
+L’essai estime 665 des 2 812 mesures manquantes, dont 202 températures, 212 pressions et 251 rotations. Les 2 147 autres restent à `NULL`. Sur des blocs connus de 4, 5 et 6 heures masqués, l’interpolation réduit l’erreur absolue moyenne par rapport au report de la dernière observation pour les trois mesures et les trois durées.
+
 ## Exemples à montrer au métier
 
 | Cas | Constat | Question restante |
